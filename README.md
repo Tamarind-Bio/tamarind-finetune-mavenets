@@ -1,7 +1,7 @@
 # MAVE/DMS Fitness Landscape Training (mavenets)
 
 Train a fitness-landscape model on your own deep mutational scanning or MAVE data on Tamarind, watch the loss curves live,
-compare runs in Experiments, and use the trained model to score sequences or to sample from the landscape. Open source; fork
+compare runs in Experiments, and use the trained model to score sequences or to run a biased walk through the landscape. Open source; fork
 it to change the training.
 
 This is the Tamarind built-in `mavenets-finetune` tool rebuilt as a custom finetuning tool so its runs report to the
@@ -74,7 +74,9 @@ bfloat16 forward pass, `torch.compile`.
   `predicted_fitness`. An empty sequence, or one whose length is not the trained length, gets an empty prediction (the
   built-in did this for the MLP; the transformer used to fail on such a row).
 - `mcmc`: inputs `startSequence` (the trained length), `mcmcSteps` (100000), `beta` (-10), `nativeBias` (0.9),
-  `maxMutations` (9). A Metropolis-Hastings walk from the start sequence; output one row per recorded frame with `step`,
+  `maxMutations` (9). A Metropolis-style walk from the start sequence (the library's `MetSim` with a proposal biased towards
+  the start residues and no proposal-ratio correction, as in the built-in, so the rows are not an exact sample of the
+  model's fitness distribution and favour the start sequence); output one row per recorded frame with `step`,
   `energy` and `sequence`, and `predicted_fitness` repeating `energy` so both modes share the declared output column. The
   number of rows is the number of frames the sampler keeps, which is not the number of steps; neither it nor the run time at
   100000 steps was measured here.
@@ -103,7 +105,9 @@ tool only. As in the built-in, predictions come from the underlying network, not
   wrong-length row; MCMC output gains `predicted_fitness`.
 - torch 2.5.1 (cu124), Python 3.10, no `torch-scatter` (only the unused graph network needs it). The image has no weights.
 
-Not changed on purpose (known upstream behaviour): the validation file picks the model and is also the reported score; the
+Not changed on purpose (known upstream behaviour): the fan-tuner heads never act, because the custom dataset is given experiment
+index 999 while the tuner has 8 heads (indices 0 to 7), so the tuned output equals the raw output, the heads get no gradient and
+the mixed loss is the raw MSE; the validation file picks the model and is also the reported score; the
 validation file is evaluated twice per report; `compile=True` with `reduce-overhead`.
 
 ## Upstream and licences

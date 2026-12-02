@@ -10,8 +10,11 @@ Two modes (`inferenceMode`):
   score  one row per input row: every input column plus `predicted_fitness`. NaN (empty cell) for a sequence that is empty or
          whose length is not the trained length. Predictions are the underlying network's output, as in the built-in (the
          fan-tuner heads are bypassed).
-  mcmc   a Metropolis-Hastings walk from `startSequence`: one row per recorded frame with `step`, `energy`, `sequence`.
+  mcmc   a Metropolis-style walk from `startSequence`: one row per recorded frame with `step`, `energy`, `sequence`.
          `predicted_fitness` repeats `energy` (the network's output for that frame) so both modes share the declared column.
+         The proposal is biased towards the start residues (`nativeBias`) and the acceptance rule has no proposal-ratio
+         correction (the library says so in mavenets/sample/step.py), exactly as in the built-in tool: the rows are a walk
+         that favours the start sequence, not an exact sample of exp(-beta x fitness).
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ BATCH_SIZE = 512
     task="score",
     inputs=[
         {"name": "inferenceMode", "type": "dropdown", "options": ["score", "mcmc"], "default": "score", "required": True,
-         "displayName": "Inference Mode", "descr": "score: predict the fitness of each sequence in a CSV. mcmc: sample sequences from the fitness landscape starting at one sequence."},
+         "displayName": "Inference Mode", "descr": "score: predict the fitness of each sequence in a CSV. mcmc: a biased Metropolis walk through the fitness landscape starting at one sequence."},
         {"name": "inputCsv", "type": "file", "extension": ["csv"], "required": False,
          "displayName": "Sequences (score mode)", "descr": "CSV with the sequences to score"},
         {"name": "sequenceColumn", "type": "text", "required": False,
@@ -42,7 +45,7 @@ BATCH_SIZE = 512
         {"name": "startSequence", "type": "text", "required": False,
          "displayName": "Start Sequence (mcmc mode)", "descr": "Wild-type sequence to start from; must have the length the model was trained on"},
         {"name": "mcmcSteps", "type": "number", "default": 100000, "lowerBound": 1, "required": False,
-         "displayName": "MCMC Steps", "descr": "Number of Metropolis-Hastings steps"},
+         "displayName": "MCMC Steps", "descr": "Number of Metropolis steps"},
         {"name": "beta", "type": "number", "default": -10.0, "required": False,
          "displayName": "Beta", "descr": "Inverse temperature; the sign follows the built-in tool (negative favours higher fitness)"},
         {"name": "nativeBias", "type": "number", "default": 0.9, "lowerBound": 0, "upperBound": 1, "required": False,
