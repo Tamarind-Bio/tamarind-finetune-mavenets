@@ -80,7 +80,7 @@ def test_train_then_serve(tmp_path, base_model, extra):
     # score mode: a wrong-length row gets an empty prediction; the rest are scored; two calls agree
     scored = tmp_path / "query.csv"
     lines = valid.read_text().splitlines()
-    scored.write_text("\n".join(lines[:9] + ["vshort,ACDE,0.1"]) + "\n")
+    scored.write_text("\n".join(lines[:10] + ["vshort,ACDE,0.1"]) + "\n")  # header + 9 rows + 1 short = 10 data rows
     inputs = ("inferenceMode=score", f"inputCsv={scored}", "sequenceColumn=sequence")
     rows, out = _predict(tmp_path, env, weights, "score0.csv", *inputs)
     again, _ = _predict(tmp_path, env, weights, "score1.csv", *inputs)
