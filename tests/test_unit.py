@@ -1,0 +1,171 @@
+"""Pure-Python checks (no torch): the CSV preparation, the reporting hook, the sidecar contents, and config.json vs the
+decorators."""
+
+import ast
+import json
+import math
+from pathlib import Path
+
+import pytest
+from conftest import make_mave_tables
+
+import mave_port
+from mave_tracking import Tracker
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def run_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAMARIND_RUN_DIR", str(tmp_path / "run"))
+    monkeypatch.delenv("TAMARIND_METRICS_FILE", raising=False)
+    monkeypatch.delenv("TAMARIND_OBJECTIVE", raising=False)
+    from tamarind.finetune import runtime
+
+    runtime._managed.clear()
+    runtime._next_index = 0
+    return tmp_path / "run"
+
+
+def metrics_of(run_dir):
+    return [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines() if line.strip()]
+
+
+def checkpoints_of(run_dir):
+    return [json.loads(line) for line in (run_dir / "checkpoints.jsonl").read_text().splitlines() if line.strip()]
+
+
+# ---------------------------------------------------------------- inputs
+def test_prepare_csv_selects_columns_in_id_sequence_fitness_order_without_header(tmp_path):
+    train, _ = make_mave_tables(tmp_path)
+    out = tmp_path / "prepared.csv"
+    assert mave_port.prepare_csv(train, "mutant", "sequence", "score", out) == 80
+    first = out.read_text().splitlines()[0].split(",")
+    assert first[0] == "t0" and len(first[1]) == 12 and float(first[2]) == pytest.approx(float(first[2]))
+    # reordered selection is honoured: fitness first
+    mave_port.prepare_csv(train, "score", "sequence", "mutant", out)
+    assert out.read_text().splitlines()[0].split(",")[2] == "t0"
+
+
+def test_prepare_csv_drops_incomplete_rows_and_names_missing_columns(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("id, sequence ,score\na,AAAA,1.0\nb,CCCC,\nc,DDDD,2.0\n")
+    out = tmp_path / "o.csv"
+    assert mave_port.prepare_csv(path, "id", "sequence", "score", out) == 2  # header whitespace is stripped; empty score dropped
+    with pytest.raises(mave_port.InputError, match=r"\['nope'\] not found"):
+        mave_port.prepare_csv(path, "id", "sequence", "nope", out)
+    with pytest.raises(mave_port.InputError, match="required"):
+        mave_port.prepare_csv(path, "", "sequence", "score", out)
+
+
+def test_hidden_layers_parse_and_fall_back():
+    assert mave_port.parse_hidden_layers("256, 128,64") == [256, 128, 64]
+    assert mave_port.parse_hidden_layers("128,abc") == [128, 32]
+
+
+# ---------------------------------------------------------------- the reporting hook
+ARCH_TRANSFORMER = {"baseModel": "transformer", "numBlocks": 2, "numHeads": 4, "embeddingSize": 16, "mhaDropout": 0.2,
+                    "mlpDropout": 0.1, "finalDropout": 0.2, "finalLayers": 3, "sequenceLength": 12}
+ARCH_MLP = {"baseModel": "mlp", "hiddenLayers": [128, 32], "sequenceLength": 12}
+
+
+def make_tracker(monkeypatch, base_model="mlp", arch=None):
+    tracker = Tracker(base_model=base_model, settings={"epochs": 100, "lr": 3e-4, "batch_size": 32, "seed": 42})
+    tracker.set_architecture(arch or (ARCH_MLP if base_model == "mlp" else ARCH_TRANSFORMER))
+
+    def fake_bundle(self, path, model, step, valid):
+        (path / "model.pt").write_bytes(b"weights")
+        (path / "config.json").write_text(json.dumps(self.config_json(step, valid)))
+
+    monkeypatch.setattr(Tracker, "write_bundle", fake_bundle)
+    return tracker
+
+
+def test_report_row_becomes_curves_and_a_checkpoint_when_validation_improves(run_dir, monkeypatch):
+    tracker = make_tracker(monkeypatch)
+    rows = [
+        {"epoch": 0, "loss_param": 0.5, "train": 1.0, "valid": 0.9, "custom_valid": 0.9},
+        {"epoch": 5, "loss_param": 0.4, "train": 0.8, "valid": 0.95, "custom_valid": 0.95},  # worse: no checkpoint
+        {"epoch": 10, "loss_param": 0.3, "train": 0.6, "valid": 0.7, "custom_valid": 0.7},
+    ]
+    for row in rows:
+        tracker(row, model=None)
+    points = metrics_of(run_dir)
+    assert [(p["step"], p["val/loss"], p["train/loss"], p["train/loss_param"]) for p in points] == [
+        (0, 0.9, 1.0, 0.5), (5, 0.95, 0.8, 0.4), (10, 0.7, 0.6, 0.3)]
+    assert not any("custom_valid" in k for p in points for k in p)
+    assert [c["step"] for c in checkpoints_of(run_dir)] == [0, 10]
+    assert tracker.best_step == 10 and tracker.checkpoints == 2
+
+
+def test_a_tie_goes_to_the_later_report_and_a_diverged_loss_is_never_a_candidate(run_dir, monkeypatch):
+    tracker = make_tracker(monkeypatch)
+    tracker({"epoch": 0, "loss_param": 0.5, "train": 1.0, "valid": 0.5}, None)
+    tracker({"epoch": 5, "loss_param": 0.4, "train": 1.0, "valid": 0.5}, None)  # tie
+    tracker({"epoch": 10, "loss_param": 0.3, "train": 1.0, "valid": float("nan")}, None)
+    tracker({"epoch": 15, "loss_param": 0.2, "train": 1.0, "valid": math.inf}, None)
+    assert [c["step"] for c in checkpoints_of(run_dir)] == [0, 5]
+    assert tracker.best_step == 5
+    assert all("NaN" not in line and "Infinity" not in line for line in (run_dir / "metrics.jsonl").read_text().splitlines())
+
+
+def test_checkpoint_directory_holds_the_complete_artifact(run_dir, monkeypatch):
+    tracker = make_tracker(monkeypatch, "transformer")
+    tracker({"epoch": 0, "loss_param": 0.5, "train": 1.0, "valid": 0.9}, None)
+    (record,) = checkpoints_of(run_dir)
+    folder = Path(record["path"]) if Path(record["path"]).is_absolute() else run_dir / record["path"]
+    assert {p.name for p in folder.iterdir()} == {"model.pt", "config.json", "tamarind_sidecar.json"}
+    arch = json.loads((folder / "tamarind_sidecar.json").read_text())["architecture"]
+    # everything the predictor needs to rebuild the transformer from the weights directory alone
+    assert arch == ARCH_TRANSFORMER and arch["finalLayers"] == 3 and arch["sequenceLength"] == 12
+
+
+def test_config_json_keeps_the_built_in_fields_and_adds_what_it_left_out(monkeypatch):
+    mlp = make_tracker(monkeypatch).config_json(10, 0.7)
+    assert mlp["baseModel"] == "mlp" and mlp["hiddenLayers"] == "128,32" and mlp["transformer_config"] is None
+    assert {"epochs", "lr", "batch_size", "seed", "saved_epoch", "saved_valid_loss", "sequence_length"} <= set(mlp)
+    transformer = make_tracker(monkeypatch, "transformer").config_json(10, 0.7)
+    assert transformer["hiddenLayers"] is None
+    assert transformer["transformer_config"] == {"blocks": 2, "heads": 4, "emb": 16, "mha_dropout": 0.2, "mlp_dropout": 0.1,
+                                                 "final_dropout": 0.2, "final_layers": 3}
+
+
+# ---------------------------------------------------------------- config.json agrees with the decorators
+def _decorator_kwargs(path, name):
+    tree = ast.parse((ROOT / path).read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            for dec in node.decorator_list:
+                if isinstance(dec, ast.Call) and getattr(dec.func, "attr", "") == name:
+                    out = {}
+                    for kw in dec.keywords:
+                        try:
+                            out[kw.arg] = ast.literal_eval(kw.value)
+                        except ValueError:  # holds a tm.Int(...) call
+                            out[kw.arg] = None
+                    return out
+    raise AssertionError(f"no @tm.{name} in {path}")
+
+
+def test_resources_match_and_respect_the_platform_limits():
+    config = json.loads((ROOT / "config.json").read_text())
+    train = _decorator_kwargs("train.py", "training_run")
+    predictor = _decorator_kwargs("predictor.py", "predictor")
+    assert (config["gpuType"], config["memory"], config["cpu"]) == (train["gpu"], train["memory"], train["cpu"])
+    assert train["memory"] == "24Gi" and predictor["memory"] == "24Gi"  # the built-in's 16Gi is not declarable
+    assert train["timeout_hours"] <= 24 and predictor["outputs"] == {"predicted_fitness": "number"}
+
+
+def test_hyperparameters_are_the_forms_twelve():
+    tree = ast.parse((ROOT / "train.py").read_text())
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "hyperparameters":
+            names = [k.value for k in node.value.keys]
+    assert names == ["epochs", "learningRate", "batchSize", "seed", "hiddenLayers", "numBlocks", "numHeads", "embeddingSize",
+                     "mhaDropout", "mlpDropout", "finalDropout", "finalLayers"]
+
+
+def test_predictor_inputs_avoid_the_names_the_platform_stamps_on_a_prediction_job():
+    inputs = _decorator_kwargs("predictor.py", "predictor")["inputs"]
+    assert not {i["name"] for i in inputs} & {"model", "modelId", "baseModel", "trainingJob", "task"}
