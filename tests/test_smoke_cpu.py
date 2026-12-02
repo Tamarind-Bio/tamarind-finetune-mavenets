@@ -26,7 +26,7 @@ RUN_TRAIN = [sys.executable, "-c",
 
 def _env(tmp_path, train, valid, base_model, **extra):
     env = {**os.environ, "TAMARIND_RUN_DIR": str(tmp_path / "run"), "TAMARIND_HYPERPARAMETERS": "", "MAVE_COMPILE": "0",
-           "baseModel": base_model, "trainFile": str(train), "validFile": str(valid), "idColumn": "mutant",
+           "mavenetsModel": base_model, "trainFile": str(train), "validFile": str(valid), "idColumn": "mutant",
            "sequenceColumn": "sequence", "fitnessColumn": "score", "epochs": "16", "batchSize": "16", "learningRate": "3e-3"}
     env.update(extra)
     return env

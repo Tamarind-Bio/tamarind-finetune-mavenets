@@ -5,7 +5,7 @@
   "memory": "24Gi",
   "cpu": 4,
   "inputs": [
-    {"name": "baseModel", "type": "dropdown", "required": true, "options": ["mlp", "transformer"], "default": "mlp",
+    {"name": "mavenetsModel", "type": "dropdown", "required": true, "options": ["mlp", "transformer"], "default": "mlp",
      "displayName": "Base Model", "descr": "Architecture to train from scratch: mlp (Multi Layer Perceptron) or transformer"},
     {"name": "trainFile", "type": "file", "extension": ["csv"], "required": true,
      "displayName": "Training Data (CSV)",

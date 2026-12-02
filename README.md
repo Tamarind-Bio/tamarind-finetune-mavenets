@@ -35,7 +35,7 @@ columns are dropped. For scoring, a CSV with a sequence column is enough.
 
 | Setting | Kind | Default | Applies to |
 |---|---|---|---|
-| `baseModel` | input (dropdown) | `mlp` | `mlp` or `transformer` |
+| `mavenetsModel` | input (dropdown) | `mlp` | `mlp` or `transformer` |
 | `trainFile`, `validFile` | inputs (CSV) | | training and validation data |
 | `idColumn`, `sequenceColumn`, `fitnessColumn` | inputs (text) | | headers of the three columns |
 | `epochs` | hyperparameter (int) | 1000 | maximum epochs (early stopping usually ends the run sooner) |
@@ -85,6 +85,7 @@ tool only. As in the built-in, predictions come from the underlying network, not
 
 ## Differences from the built-in Tamarind tool
 
+- **The `baseModel` input is called `mavenetsModel`.** A custom tool that serves its models cannot have a setting named `baseModel` (nor `model`, `modelId`, `trainingJob` or `task`): the platform reads a submit that sets one as attaching a finetuned model. Same dropdown, same options (`mlp`, `transformer`).
 - **Memory 24Gi** (the built-in asked for 16Gi, which a custom tool cannot declare). GPU T4 and cpu 4 unchanged; the time
   limit stays at 16 hours (the built-in's default).
 - **The registered weights come from checkpoints chosen by the platform.** The built-in kept the weights of the lowest raw

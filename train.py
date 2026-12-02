@@ -55,7 +55,7 @@ def main():
     if train_file is None or valid_file is None:
         raise FileNotFoundError("the trainFile and validFile inputs are both required")
     id_col, seq_col, fit_col = get_text("idColumn"), get_text("sequenceColumn"), get_text("fitnessColumn")
-    base_model = get_text("baseModel", default="mlp")
+    base_model = get_text("mavenetsModel", default="mlp")
 
     work = Path(os.environ.get("MAVE_WORKDIR") or tempfile.mkdtemp(prefix="mavenets-"))
     work.mkdir(parents=True, exist_ok=True)

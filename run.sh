@@ -7,5 +7,5 @@ cd /app
 for name in trainFile validFile idColumn sequenceColumn fitnessColumn; do
   export "$name=${!name:-}"
 done
-export baseModel="${baseModel:-mlp}"
+export mavenetsModel="${mavenetsModel:-mlp}"
 python train.py
