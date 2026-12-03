@@ -110,6 +110,26 @@ def test_architecture_settings_refuse_what_the_network_constructors_raise_on(bas
             mave_port.architecture_settings(base_model, hp)
 
 
+@pytest.mark.parametrize("change,refused", [
+    ({"epochs": 0}, "epochs"),            # no report is produced: KeyError on the missing epoch column after training "ran"
+    ({"epochs": -3}, "epochs"),
+    ({"batchSize": 0}, "batchSize"),      # the DataLoader raises
+    ({"batchSize": -4}, "batchSize"),
+    ({"learningRate": -1.0}, "learningRate"),  # AdamW raises
+    ({"learningRate": float("nan")}, "learningRate"),
+    ({}, None),
+    ({"epochs": 1, "batchSize": 1}, None),
+    ({"learningRate": 0.0}, None),        # accepted as before: the weights just never change
+])
+def test_training_settings_refuse_what_the_library_cannot_start_from(change, refused):
+    hp = {"epochs": 1000, "batchSize": 32, "learningRate": 3e-4, **change}
+    if refused is None:
+        assert mave_port.training_settings(hp) == (hp["epochs"], hp["batchSize"], hp["learningRate"])
+    else:
+        with pytest.raises(mave_port.InputError, match=refused):
+            mave_port.training_settings(hp)
+
+
 def test_an_unset_hidden_layers_field_is_the_default():
     assert mave_port.architecture_settings("mlp", {"hiddenLayers": ""}) == {"hiddenLayers": [128, 32]}
 
@@ -120,6 +140,8 @@ def test_the_refusal_comes_before_any_data_is_loaded_and_again_before_a_network_
     missing = tmp_path / "no_such_file.csv"  # a run that loaded data first would fail on this file instead
     with pytest.raises(mave_port.InputError, match="hiddenLayers"):
         mave_port.run_training(base_model="mlp", train_csv=missing, valid_csv=missing, hp=hp)
+    with pytest.raises(mave_port.InputError, match="epochs"):
+        mave_port.run_training(base_model="mlp", train_csv=missing, valid_csv=missing, hp={**hp, "hiddenLayers": "128,32", "epochs": 0})
 
     class Rows:  # build_model only reads the shape of the first row
         def __getitem__(self, i):

@@ -111,6 +111,9 @@ tool only. As in the built-in, predictions come from the underlying network, not
   after the data had loaded, except the two zero sizes (a zero embedding size, a zero-width hidden layer), which built a
   degenerate model; every other value the constructors accept is accepted as before. The settings of the model you did not
   pick are still ignored.
+- **Run settings the library cannot start from are refused up front.** `epochs` below 1 (the built-in loaded the data, built the model,
+  then failed with a `KeyError` on the empty results table), `batchSize` below 1 (the data loader raises) and a negative or NaN
+  `learningRate` (AdamW raises). A learning rate of 0 is accepted as before.
 - **Inputs:** two CSV file inputs and three text inputs for the column names (custom tools have no column picker).
 - **Prediction:** a model must be served from the weights directory (no model row); the transformer no longer fails on a
   wrong-length row; MCMC output gains `predicted_fitness`.

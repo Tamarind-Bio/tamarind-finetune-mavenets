@@ -124,6 +124,24 @@ def architecture_settings(base_model: str, hp: dict[str, Any]) -> dict[str, Any]
     return arch
 
 
+def training_settings(hp: dict[str, Any]) -> tuple[int, int, float]:
+    """Validate the run settings the library cannot start from and return (epochs, batch size, learning rate).
+
+    Refused here, with a message, instead of failing after the data and the model were built (measured on torch 2.5.1 in
+    `run_training`): `epochs` below 1 (the epoch loop reports nothing and the results table has no `epoch` column: a
+    KeyError), `batchSize` below 1 (the DataLoader raises) and a negative or NaN `learningRate` (AdamW raises). A learning
+    rate of 0 is accepted as before (the weights just never change).
+    """
+    epochs, batch_size, learning_rate = int(hp["epochs"]), int(hp["batchSize"]), float(hp["learningRate"])
+    if epochs < 1:
+        raise InputError(f"epochs ({epochs}) must be at least 1")
+    if batch_size < 1:
+        raise InputError(f"batchSize ({batch_size}) must be at least 1")
+    if not learning_rate >= 0.0:  # also true for NaN
+        raise InputError(f"learningRate ({learning_rate}) must be a number of 0 or more")
+    return epochs, batch_size, learning_rate
+
+
 def prepare_csv(path: str | os.PathLike[str], id_col: str, seq_col: str, fit_col: str, out_path: Path) -> int:
     """get_inputs.mavenets_finetune.prep: read with header, keep id, sequence, fitness in that order, drop incomplete rows,
     write headerless (the layout the mavenets loader reads). Returns the number of rows kept."""
@@ -178,13 +196,11 @@ def run_training(*, base_model: str, train_csv: Path, valid_csv: Path, hp: dict[
     from mavenets.tools import train_tunable_model
 
     architecture_settings(base_model, hp)  # refuse an impossible architecture before any data is loaded
+    epochs, batch_size, learning_rate = training_settings(hp)  # and run settings the library cannot start from
     device = "cuda" if torch.cuda.is_available() else "cpu"
     seed = int(hp["seed"])
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("high")
-    batch_size = int(hp["batchSize"])
-    learning_rate = float(hp["learningRate"])
-    epochs = int(hp["epochs"])
     print(f"Starting Run: Model={base_model}, Device={device}, Seed={seed}")
 
     custom_spec = DataSpec(name="custom_user_data", train_filename=train_csv, valid_filename=valid_csv,
