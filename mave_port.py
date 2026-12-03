@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from mave_tracking import TRAIN_ROW_WEIGHTED, VALID_ROW_WEIGHTED  # noqa: E402  (after the sys.path line above)
+
 WEIGHT_DECAY = 0.005  # run_mavenets_finetune.py:65 (not a form setting)
 REPORT_STRIDE = 5
 GRAD_CLIP = 300
@@ -54,6 +56,49 @@ def smoothed_summary(best_epoch: Any, best_val_loss: Any, best_step: Any) -> dic
     else:
         print("Fewer than three reports (epochs below 11): no smoothed best epoch or loss to report.")
     return out
+
+
+def row_weighted_eval(tools_module, store: dict[int, float]):
+    """A replacement for `mavenets.tools._eval_dataset` that returns the library's own number and records the loss weighted
+    by ROWS in `store[id(dataset)]`.
+
+    The library averages the per-batch mean losses of a dataset equally (`sequence_mean(losses)`, tools.py `_eval_dataset`), so
+    with batches of 2,048 rows and a validation set of 2,049 rows the last row counts as much as the other 2,048 together.
+    The built-in does the same, and the library's number still drives its early stopping, so that stays as it is: what changes
+    is the number THIS tool reports as val/loss and train/loss and selects the best checkpoint on (the row-weighted mean:
+    the sum of batch loss x rows over the total rows). It is the same evaluator, loader order and loss parameter, in one pass.
+    """
+    library_eval = tools_module._eval_dataset
+
+    def eval_dataset(evaler, dataset, batch_size, loss_param, graph=False):
+        if graph:  # the graph networks are not used by this tool
+            return library_eval(evaler=evaler, dataset=dataset, batch_size=batch_size, loss_param=loss_param, graph=graph)
+        from torch.utils.data import DataLoader
+
+        losses, weighted, rows = [], 0.0, 0
+        for inp, signal, dataset_index in DataLoader(dataset, batch_size=batch_size):
+            loss = evaler(inp=(inp, dataset_index), reference=signal, loss_param=loss_param).item()
+            losses.append(loss)
+            weighted += loss * len(signal)
+            rows += len(signal)
+        store[id(dataset)] = weighted / rows
+        return tools_module.sequence_mean(losses)
+
+    return eval_dataset
+
+
+def with_row_weighted_losses(report_hook, store: dict[int, float], train_dataset, valid_dataset):
+    """Wrap the report hook so each report row also carries the row-weighted train and validation losses recorded by
+    `row_weighted_eval` (the library's row is left as it is). None stays None."""
+    if report_hook is None:
+        return None
+
+    def hook(rep, model):
+        extra = {key: store[id(dataset)] for key, dataset in
+                 ((TRAIN_ROW_WEIGHTED, train_dataset), (VALID_ROW_WEIGHTED, valid_dataset)) if id(dataset) in store}
+        report_hook({**rep, **extra}, model)
+
+    return hook
 
 
 def parse_hidden_layers(layer_str: str) -> list[int]:
@@ -220,7 +265,10 @@ def run_training(*, base_model: str, train_csv: Path, valid_csv: Path, hp: dict[
 
     # MAVE_COMPILE=0 exists for the CPU smoke test (torch.compile needs a toolchain); the platform path compiles.
     compile_model = os.environ.get("MAVE_COMPILE", "1") != "0"
-    mavenets_tools.REPORT_HOOK = report_hook
+    row_weighted: dict[int, float] = {}
+    library_eval = mavenets_tools._eval_dataset
+    mavenets_tools._eval_dataset = row_weighted_eval(mavenets_tools, row_weighted)
+    mavenets_tools.REPORT_HOOK = with_row_weighted_losses(report_hook, row_weighted, train_dataset, valid_dataset)
     try:
         print("Starting training...")
         best_epoch, best_val, results_df = train_tunable_model(
@@ -231,6 +279,7 @@ def run_training(*, base_model: str, train_csv: Path, valid_csv: Path, hp: dict[
         )
     finally:
         mavenets_tools.REPORT_HOOK = None
+        mavenets_tools._eval_dataset = library_eval
     print(f"Training complete. Best Epoch: {best_epoch}, Best Val Loss: {round(best_val, 4)}")
     return {"best_epoch": int(best_epoch), "best_val_loss": float(best_val), "results": results_df,
             "architecture": architecture, "model": model}

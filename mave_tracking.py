@@ -10,6 +10,7 @@ in `outcome`: the later report is recorded and the earlier tied checkpoint's dir
 only candidate with that value.
 
     train -> train/loss    valid -> val/loss    loss_param -> train/loss_param    (custom_valid repeats valid: not reported)
+    train / valid are the ROW-weighted losses when the report row carries them (TRAIN_ROW_WEIGHTED, VALID_ROW_WEIGHTED).
 """
 
 from __future__ import annotations
@@ -24,6 +25,11 @@ from typing import Any
 import tm_track
 
 OBJECTIVE = ("val/loss", "min")
+# Keys `mave_port.with_row_weighted_losses` adds to a report row: the train and validation losses averaged over ROWS. The
+# library's own "train" / "valid" are the mean of per-batch means (batches of 2,048 rows), so a short last batch counts as much
+# as a full one. The tracker reports and selects on the row-weighted numbers when they are there.
+TRAIN_ROW_WEIGHTED = "train_row_weighted"
+VALID_ROW_WEIGHTED = "valid_row_weighted"
 
 
 class Tracker:
@@ -42,16 +48,18 @@ class Tracker:
     # ---------------------------------------------------------------- the hook
     def __call__(self, rep: Mapping[str, Any], model: Any) -> None:
         step = int(rep["epoch"])
-        metrics = {"train/loss": rep.get("train"), "val/loss": rep.get("valid"), "train/loss_param": rep.get("loss_param")}
+        train = rep.get(TRAIN_ROW_WEIGHTED, rep.get("train"))
+        valid_loss = rep.get(VALID_ROW_WEIGHTED, rep.get("valid"))
+        metrics = {"train/loss": train, "val/loss": valid_loss, "train/loss_param": rep.get("loss_param")}
         tm_track.log(metrics, step=step)
-        valid = tm_track._as_float(rep.get("valid"))
+        valid = tm_track._as_float(valid_loss)
         outcome = self.outcome(valid)
         if outcome == "worse":
             return
         previous = self.best_path
         path = tm_track.save_checkpoint(
             step,
-            {"val/loss": valid, "train/loss": rep.get("train")},
+            {"val/loss": valid, "train/loss": train},
             lambda path: self.write_bundle(path, model, step, valid),
             sidecar=self.sidecar(),
         )

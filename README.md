@@ -111,6 +111,12 @@ tool only. As in the built-in, predictions come from the underlying network, not
   after the data had loaded, except the two zero sizes (a zero embedding size, a zero-width hidden layer), which built a
   degenerate model; every other value the constructors accept is accepted as before. The settings of the model you did not
   pick are still ignored.
+- **`val/loss` and `train/loss` are averaged over rows.** The library averages the per-batch mean losses of a dataset equally (batches of
+  2,048 rows), so a short last batch counts as much as a full one (with 2,049 validation rows the last row was half of the number). The
+  built-in does the same. This tool still lets the library's number drive early stopping (as in the built-in) but reports, and selects the
+  best checkpoint on, the loss weighted by rows, recorded in the same pass. Reported `val/loss` and `train/loss` change only for a dataset
+  whose size is not a multiple of 2,048 (a set of up to 2,048 rows has one batch: no change); `train/loss_param`, `final/best_step` and the
+  checkpoint rule are as before, and `final/best_val_loss_smoothed` stays the library's (unweighted) number.
 - **Run settings the library cannot start from are refused up front.** `epochs` below 1 (the built-in loaded the data, built the model,
   then failed with a `KeyError` on the empty results table), `batchSize` below 1 (the data loader raises) and a negative or NaN
   `learningRate` (AdamW raises). A learning rate of 0 is accepted as before.

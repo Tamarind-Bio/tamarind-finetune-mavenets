@@ -239,6 +239,50 @@ def test_the_platform_registers_the_later_of_equal_validation_losses(run_dir, mo
     assert all("NaN" not in line and "Infinity" not in line for line in (run_dir / "metrics.jsonl").read_text().splitlines())
 
 
+def test_the_tracker_reports_and_selects_on_the_row_weighted_losses_when_the_row_carries_them(run_dir, monkeypatch):
+    tracker = make_tracker(monkeypatch)
+    tracker({"epoch": 0, "loss_param": 0.5, "train": 1.0, "valid": 0.9, "train_row_weighted": 1.5, "valid_row_weighted": 0.8}, None)
+    # the library's number improves (0.7), the row-weighted one does not (0.85): no checkpoint; no weighted train: falls back
+    tracker({"epoch": 5, "loss_param": 0.4, "train": 1.0, "valid": 0.7, "valid_row_weighted": 0.85}, None)
+    assert [(p["step"], p["val/loss"], p["train/loss"]) for p in metrics_of(run_dir)] == [(0, 0.8, 1.5), (5, 0.85, 1.0)]
+    assert [c["step"] for c in checkpoints_of(run_dir)] == [0] and tracker.best_step == 0
+    assert checkpoints_of(run_dir)[0]["metrics"] == {"val/loss": 0.8, "train/loss": 1.5}
+
+
+def test_the_reported_loss_is_weighted_by_rows_and_the_library_number_is_unchanged():
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace
+
+    from torch.utils.data import TensorDataset
+
+    def table(signal):
+        return TensorDataset(torch.zeros(len(signal), 3), torch.tensor(signal), torch.zeros(len(signal), dtype=torch.long))
+
+    tools = SimpleNamespace(_eval_dataset=None, sequence_mean=lambda s: sum(s) / len(s))
+    evaler = lambda inp, reference, loss_param: reference.mean()  # noqa: E731  a batch MEAN, like mixed_MSE
+    store = {}
+    evaluate = mave_port.row_weighted_eval(tools, store)
+    uneven = table([0.0, 0.0, 0.0, 0.0, 10.0])  # batches of 2, 2 and 1 rows: the last row is 1/5 of the data, not 1/3
+    assert evaluate(evaler, uneven, 2, None) == pytest.approx(10 / 3)  # the library's mean of batch means, unchanged
+    assert store[id(uneven)] == pytest.approx(2.0)  # the mean over rows
+    even = table([1.0, 2.0, 3.0, 4.0])  # equal batches: the two agree
+    assert evaluate(evaler, even, 2, None) == pytest.approx(store[id(even)])
+
+
+def test_the_wrapped_hook_adds_the_row_weighted_losses_without_touching_the_library_row():
+    train, valid = object(), object()
+    seen = []
+    row = {"epoch": 0, "train": 1.0, "valid": 0.9}
+    hook = mave_port.with_row_weighted_losses(lambda rep, model: seen.append((rep, model)), {id(train): 1.5, id(valid): 0.8}, train, valid)
+    hook(row, "model")
+    assert seen == [({**row, "train_row_weighted": 1.5, "valid_row_weighted": 0.8}, "model")] and row == {
+        "epoch": 0, "train": 1.0, "valid": 0.9}
+    seen.clear()
+    mave_port.with_row_weighted_losses(lambda rep, model: seen.append(rep), {}, train, valid)(row, None)  # nothing recorded yet
+    assert seen == [row]
+    assert mave_port.with_row_weighted_losses(None, {}, train, valid) is None
+
+
 def test_checkpoint_directory_holds_the_complete_artifact(run_dir, monkeypatch):
     tracker = make_tracker(monkeypatch, "transformer")
     tracker({"epoch": 0, "loss_param": 0.5, "train": 1.0, "valid": 0.9}, None)
