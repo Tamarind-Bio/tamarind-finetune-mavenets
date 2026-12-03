@@ -7,7 +7,11 @@ ENV PYTHONUNBUFFERED=1 DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libgomp1 libglib2.0-0 libx11-6 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu124 torch==2.5.1 torchvision==0.20.1
+# --extra-index-url, not --index-url: with the PyTorch index alone, pip 23 (this base image's) rejects the typing_extensions wheel (its
+# metadata Name is typing_extensions, the index says typing-extensions), falls back to the sdist, and cannot fetch its build
+# requirement flit_core from an index that has only torch wheels (staging build v1: "No matching distribution found for flit_core").
+# The local version +cu124 sorts above the plain 2.5.1, so the CUDA 12.4 build from the PyTorch index is still the one installed.
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cu124 torch==2.5.1 torchvision==0.20.1
 
 # The SDK from a pinned commit of the public repo (PyPI 0.7.1 lacks tm.log_dataset), then the library's dependencies at the
 # versions the local CPU smoke test ran with. torch-scatter is not installed: only the graph network (mavenets.network.mpn),
