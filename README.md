@@ -101,6 +101,14 @@ tool only. As in the built-in, predictions come from the underlying network, not
   not the empty string the built-in wrote for an unset input) and adds `finalLayers`, the dropouts, the sequence length. It has
   no `best_epoch` / `best_val_loss`: those are known only when training ends. A copy of the architecture is in
   `tamarind_sidecar.json`.
+- **Architecture settings that cannot build the network are refused before any data is loaded.** `hiddenLayers` must be
+  comma-separated positive integers (the built-in printed a warning and trained `128,32` on a value it could not parse, such as
+  `256,12a`, so the recorded setting and the trained architecture disagreed; empty items like `128,32,` are still skipped and
+  an empty field is still the default). For the transformer, with at least one block, `embeddingSize` must be a multiple of
+  `numHeads` (both at least 1) and `mhaDropout` / `mlpDropout` must lie in 0 to 1; `finalLayers` must be 0 or more and, when it
+  is 1 or more, `finalDropout` in 0 to 1. Each of these made a network constructor raise (or crash the first step) after the
+  data had loaded; every value the constructors accept is accepted as before. The settings of the model you did not pick are
+  still ignored.
 - **Inputs:** two CSV file inputs and three text inputs for the column names (custom tools have no column picker).
 - **Prediction:** a model must be served from the weights directory (no model row); the transformer no longer fails on a
   wrong-length row; MCMC output gains `predicted_fitness`.

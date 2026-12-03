@@ -57,11 +57,67 @@ def smoothed_summary(best_epoch: Any, best_val_loss: Any, best_step: Any) -> dic
 
 
 def parse_hidden_layers(layer_str: str) -> list[int]:
-    try:
-        return [int(x.strip()) for x in layer_str.split(",") if x.strip()]
-    except ValueError:
-        print(f"Warning: Invalid hiddenLayers format '{layer_str}'. Using default [128, 32].")
-        return [128, 32]
+    """The layer sizes of a comma-separated list such as "128,32".
+
+    The built-in (run_mavenets_finetune.py:44-49) printed a warning and trained with [128, 32] on a value it could not parse
+    (`256,12a`), while the run kept the typo as its hyperparameter, so the recorded setting and the trained architecture
+    disagreed. A malformed value is refused here. Empty items are still skipped ("128,32," is [128, 32]); every other item
+    must be a positive integer (a negative size crashes the network constructor, a zero size leaves a constant model), and
+    at least one must be there.
+    """
+    sizes: list[int] = []
+    for item in (part.strip() for part in layer_str.split(",") if part.strip()):
+        try:
+            size = int(item)
+        except ValueError:
+            size = 0
+        if size < 1:
+            raise InputError(
+                f"hiddenLayers {layer_str!r} must be comma-separated positive integers such as '128,32'; {item!r} is not one"
+            )
+        sizes.append(size)
+    if not sizes:
+        raise InputError(f"hiddenLayers {layer_str!r} lists no layer size; give positive integers such as '128,32'")
+    return sizes
+
+
+def architecture_settings(base_model: str, hp: dict[str, Any]) -> dict[str, Any]:
+    """Validate the architecture settings of the model that was picked and return them parsed.
+
+    The one rule for both `run_training` (before any data is loaded) and `build_model`. The settings of the model that was NOT
+    picked are ignored, as in the built-in. Each refusal is a value the network constructors raise on, which the built-in
+    only reached after loading the data, with a message about a torch internal: with at least one transformer block,
+    `nn.MultiheadAttention` needs embeddingSize divisible by numHeads (both positive) and the two block dropouts must lie in
+    0 to 1; `SumTransformer` raises on a negative finalLayers, and with at least one final layer on a finalDropout outside
+    0 to 1. A setting of a layer that does not exist (numBlocks 0, finalLayers 0) is not checked, so every value the
+    constructors accept (measured on torch 2.5.1) is accepted as before.
+    """
+    if base_model == "mlp":
+        return {"hiddenLayers": parse_hidden_layers(str(hp.get("hiddenLayers") or "128,32"))}
+    if base_model != "transformer":
+        raise ValueError(f"Unknown baseModel: {base_model}")
+    arch = {
+        "numBlocks": int(hp["numBlocks"]), "numHeads": int(hp["numHeads"]), "embeddingSize": int(hp["embeddingSize"]),
+        "mhaDropout": float(hp["mhaDropout"]), "mlpDropout": float(hp["mlpDropout"]),
+        "finalDropout": float(hp["finalDropout"]), "finalLayers": int(hp["finalLayers"]),
+    }
+    heads, emb = arch["numHeads"], arch["embeddingSize"]
+    if arch["numBlocks"] >= 1:
+        if heads < 1 or emb < 1:
+            raise InputError(f"numHeads ({heads}) and embeddingSize ({emb}) must both be at least 1")
+        if emb % heads:
+            nearest = max(1, round(emb / heads)) * heads
+            raise InputError(
+                f"embeddingSize ({emb}) must be a multiple of numHeads ({heads}): attention splits the embedding evenly "
+                f"across the heads. Change one of them (for example embeddingSize {nearest})"
+            )
+    if arch["finalLayers"] < 0:
+        raise InputError(f"finalLayers ({arch['finalLayers']}) must be 0 or more")
+    in_use = {"mhaDropout": arch["numBlocks"] >= 1, "mlpDropout": arch["numBlocks"] >= 1, "finalDropout": arch["finalLayers"] >= 1}
+    for name, used in in_use.items():
+        if used and not 0.0 <= arch[name] <= 1.0:
+            raise InputError(f"{name} ({arch[name]}) must be between 0 and 1")
+    return arch
 
 
 def prepare_csv(path: str | os.PathLike[str], id_col: str, seq_col: str, fit_col: str, out_path: Path) -> int:
@@ -87,20 +143,16 @@ def build_model(base_model: str, train_dataset: Any, hp: dict[str, Any], device:
     everything needed to rebuild the model from its weights: the built-in's config.json recorded only part of it."""
     from mavenets.network import MLP, SharedFanTuner, SumTransformer
 
+    settings = architecture_settings(base_model, hp)
     sample_x, _, _ = train_dataset[0]
     if base_model == "mlp":
-        hidden_str = str(hp.get("hiddenLayers") or "128,32")
-        hidden_sizes = parse_hidden_layers(hidden_str)
+        hidden_sizes = settings["hiddenLayers"]
         in_size = sample_x.shape[0] * sample_x.shape[1]
         print(f"Initializing MLP with layers {hidden_sizes} and input size {in_size}...")
         underlying = MLP(in_size=in_size, out_size=1, hidden_sizes=hidden_sizes, pre_flatten=True, post_squeeze=True)
         architecture = {"baseModel": "mlp", "hiddenLayers": hidden_sizes, "sequenceLength": int(sample_x.shape[0])}
-    elif base_model == "transformer":
-        arch = {
-            "numBlocks": int(hp["numBlocks"]), "numHeads": int(hp["numHeads"]), "embeddingSize": int(hp["embeddingSize"]),
-            "mhaDropout": float(hp["mhaDropout"]), "mlpDropout": float(hp["mlpDropout"]),
-            "finalDropout": float(hp["finalDropout"]), "finalLayers": int(hp["finalLayers"]),
-        }
+    else:
+        arch = settings
         actual_seq_len = int(sample_x.shape[0])
         print(f"Initializing Transformer: {arch['numBlocks']} blocks, {arch['numHeads']} heads, {arch['embeddingSize']} emb..., "
               f"{actual_seq_len} max_seq...")
@@ -110,8 +162,6 @@ def build_model(base_model: str, train_dataset: Any, hp: dict[str, Any], device:
             block_mha_dropout=arch["mhaDropout"], n_final_layers=arch["finalLayers"], final_dropout=arch["finalDropout"],
         )
         architecture = {"baseModel": "transformer", **arch, "sequenceLength": actual_seq_len}
-    else:
-        raise ValueError(f"Unknown baseModel: {base_model}")
     return SharedFanTuner(underlying, **FAN).to(device), architecture
 
 
@@ -123,6 +173,7 @@ def run_training(*, base_model: str, train_csv: Path, valid_csv: Path, hp: dict[
     from mavenets.data import DataSpec, get_datasets
     from mavenets.tools import train_tunable_model
 
+    architecture_settings(base_model, hp)  # refuse an impossible architecture before any data is loaded
     device = "cuda" if torch.cuda.is_available() else "cpu"
     seed = int(hp["seed"])
     torch.manual_seed(seed)

@@ -1,5 +1,5 @@
-"""Pure-Python checks (no torch): the CSV preparation, the reporting hook, the sidecar contents, and config.json vs the
-decorators."""
+"""Pure-Python checks (no torch): the CSV preparation, the architecture settings, the reporting hook, the sidecar contents,
+and config.json vs the decorators. One wiring check runs only when torch is installed."""
 
 import ast
 import json
@@ -58,9 +58,74 @@ def test_prepare_csv_drops_incomplete_rows_and_names_missing_columns(tmp_path):
         mave_port.prepare_csv(path, "", "sequence", "score", out)
 
 
-def test_hidden_layers_parse_and_fall_back():
-    assert mave_port.parse_hidden_layers("256, 128,64") == [256, 128, 64]
-    assert mave_port.parse_hidden_layers("128,abc") == [128, 32]
+@pytest.mark.parametrize("spec,sizes", [("256, 128,64", [256, 128, 64]), ("128,32", [128, 32]), ("64", [64]),
+                                        ("128,32,", [128, 32]), ("128,,32", [128, 32])])  # empty items are skipped, as before
+def test_hidden_layers_parse(spec, sizes):
+    assert mave_port.parse_hidden_layers(spec) == sizes
+
+
+@pytest.mark.parametrize("spec", ["256,12a", "128,abc", "128.5", "1e2", "128;32", "-5", "0", "128,0,32", ",", "  "])
+def test_a_malformed_hidden_layer_spec_is_refused_instead_of_replaced_by_the_default(spec):
+    # the built-in trained [128, 32] on the first five; it passed the rest to the network (-5: constructor error, 0: a
+    # constant model, no size: a linear model)
+    with pytest.raises(mave_port.InputError, match="hiddenLayers"):
+        mave_port.parse_hidden_layers(spec)
+
+
+GOOD_HP = {"hiddenLayers": "128,32", "numBlocks": 4, "numHeads": 8, "embeddingSize": 32, "mhaDropout": 0.2, "mlpDropout": 0.1,
+           "finalDropout": 0.2, "finalLayers": 1}
+
+
+@pytest.mark.parametrize("base_model,change,refused", [
+    # refused: each of these makes the network constructors raise, found only after the data had loaded
+    ("transformer", {"embeddingSize": 30}, "multiple of numHeads"),  # 30 / 8 heads: nn.MultiheadAttention asserts
+    ("transformer", {"numHeads": 3}, "multiple of numHeads"),
+    ("transformer", {"numHeads": 0}, "at least 1"),
+    ("transformer", {"numHeads": -4}, "at least 1"),
+    ("transformer", {"embeddingSize": 0}, "at least 1"),
+    ("transformer", {"finalLayers": -1}, "finalLayers"),
+    ("transformer", {"mhaDropout": 1.5}, "mhaDropout"),
+    ("transformer", {"mlpDropout": -0.1}, "mlpDropout"),
+    ("transformer", {"finalDropout": 2.0}, "finalDropout"),
+    ("mlp", {"hiddenLayers": "256,12a"}, "hiddenLayers"),
+    # accepted exactly as before
+    ("transformer", {}, None),
+    ("transformer", {"embeddingSize": 64, "numHeads": 4}, None),
+    ("transformer", {"mhaDropout": 1.0, "mlpDropout": 0.0, "finalDropout": 1.0}, None),
+    ("transformer", {"hiddenLayers": "256,12a"}, None),  # the MLP's setting is ignored by the transformer, as in the built-in
+    ("transformer", {"numBlocks": 0, "embeddingSize": 15, "numHeads": 4, "mhaDropout": 1.5, "mlpDropout": 1.5}, None),  # no blocks
+    ("transformer", {"finalLayers": 0, "finalDropout": 1.5}, None),  # no final layers: the dropout is never built
+    ("mlp", {"embeddingSize": 30, "numHeads": 0, "finalLayers": -1, "mhaDropout": 9}, None),  # the transformer's are ignored
+    ("mlp", {"hiddenLayers": ""}, None),  # an unset field is the default, as in the built-in
+])
+def test_architecture_settings_refuse_what_the_network_constructors_raise_on(base_model, change, refused):
+    hp = {**GOOD_HP, **change}
+    if refused is None:
+        mave_port.architecture_settings(base_model, hp)
+    else:
+        with pytest.raises(mave_port.InputError, match=refused):
+            mave_port.architecture_settings(base_model, hp)
+
+
+def test_an_unset_hidden_layers_field_is_the_default():
+    assert mave_port.architecture_settings("mlp", {"hiddenLayers": ""}) == {"hiddenLayers": [128, 32]}
+
+
+def test_the_refusal_comes_before_any_data_is_loaded_and_again_before_a_network_is_built(tmp_path):
+    torch = pytest.importorskip("torch")
+    hp = {**GOOD_HP, "hiddenLayers": "256,12a", "seed": 1, "batchSize": 8, "learningRate": 1e-3, "epochs": 1}
+    missing = tmp_path / "no_such_file.csv"  # a run that loaded data first would fail on this file instead
+    with pytest.raises(mave_port.InputError, match="hiddenLayers"):
+        mave_port.run_training(base_model="mlp", train_csv=missing, valid_csv=missing, hp=hp)
+
+    class Rows:  # build_model only reads the shape of the first row
+        def __getitem__(self, i):
+            return torch.zeros(12, 21), 0.0, 0
+
+    with pytest.raises(mave_port.InputError, match="multiple of numHeads"):
+        mave_port.build_model("transformer", Rows(), {**GOOD_HP, "embeddingSize": 30}, "cpu")
+    model, architecture = mave_port.build_model("transformer", Rows(), {**GOOD_HP, "embeddingSize": 32}, "cpu")
+    assert architecture["embeddingSize"] == 32 and architecture["sequenceLength"] == 12
 
 
 @pytest.mark.parametrize("best_val,expected", [
