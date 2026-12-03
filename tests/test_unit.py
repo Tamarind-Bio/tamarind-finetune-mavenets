@@ -82,7 +82,9 @@ GOOD_HP = {"hiddenLayers": "128,32", "numBlocks": 4, "numHeads": 8, "embeddingSi
     ("transformer", {"numHeads": 3}, "multiple of numHeads"),
     ("transformer", {"numHeads": 0}, "at least 1"),
     ("transformer", {"numHeads": -4}, "at least 1"),
-    ("transformer", {"embeddingSize": 0}, "at least 1"),
+    ("transformer", {"embeddingSize": 0}, "embeddingSize"),
+    ("transformer", {"numBlocks": 0, "embeddingSize": -1}, "embeddingSize"),  # no blocks: the token embedding still raises
+    ("transformer", {"numBlocks": 0, "embeddingSize": 0}, "embeddingSize"),  # no blocks: a model that ignores the sequence
     ("transformer", {"finalLayers": -1}, "finalLayers"),
     ("transformer", {"mhaDropout": 1.5}, "mhaDropout"),
     ("transformer", {"mlpDropout": -0.1}, "mlpDropout"),
@@ -94,6 +96,7 @@ GOOD_HP = {"hiddenLayers": "128,32", "numBlocks": 4, "numHeads": 8, "embeddingSi
     ("transformer", {"mhaDropout": 1.0, "mlpDropout": 0.0, "finalDropout": 1.0}, None),
     ("transformer", {"hiddenLayers": "256,12a"}, None),  # the MLP's setting is ignored by the transformer, as in the built-in
     ("transformer", {"numBlocks": 0, "embeddingSize": 15, "numHeads": 4, "mhaDropout": 1.5, "mlpDropout": 1.5}, None),  # no blocks
+    ("transformer", {"numBlocks": 0, "embeddingSize": 15, "numHeads": 0}, None),  # no blocks: the heads are never built
     ("transformer", {"finalLayers": 0, "finalDropout": 1.5}, None),  # no final layers: the dropout is never built
     ("mlp", {"embeddingSize": 30, "numHeads": 0, "finalLayers": -1, "mhaDropout": 9}, None),  # the transformer's are ignored
     ("mlp", {"hiddenLayers": ""}, None),  # an unset field is the default, as in the built-in

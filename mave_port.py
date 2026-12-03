@@ -86,11 +86,13 @@ def architecture_settings(base_model: str, hp: dict[str, Any]) -> dict[str, Any]
 
     The one rule for both `run_training` (before any data is loaded) and `build_model`. The settings of the model that was NOT
     picked are ignored, as in the built-in. Each refusal is a value the network constructors raise on, which the built-in
-    only reached after loading the data, with a message about a torch internal: with at least one transformer block,
-    `nn.MultiheadAttention` needs embeddingSize divisible by numHeads (both positive) and the two block dropouts must lie in
-    0 to 1; `SumTransformer` raises on a negative finalLayers, and with at least one final layer on a finalDropout outside
-    0 to 1. A setting of a layer that does not exist (numBlocks 0, finalLayers 0) is not checked, so every value the
-    constructors accept (measured on torch 2.5.1) is accepted as before.
+    only reached after loading the data, with a message about a torch internal: embeddingSize must be at least 1 whatever
+    numBlocks is (the token embedding is always built with it: a negative size raises; zero builds a model whose output
+    cannot depend on the sequence, refused like a zero-width hidden layer); with at least one transformer block,
+    `nn.MultiheadAttention` needs numHeads at least 1 with embeddingSize divisible by it, and the two block dropouts must lie
+    in 0 to 1; `SumTransformer` raises on a negative finalLayers, and with at least one final layer on a finalDropout outside
+    0 to 1. A setting of a layer that does not exist (numHeads and the block dropouts with numBlocks 0, finalDropout with
+    finalLayers 0) is not checked, so every other value the constructors accept (measured on torch 2.5.1) is accepted as before.
     """
     if base_model == "mlp":
         return {"hiddenLayers": parse_hidden_layers(str(hp.get("hiddenLayers") or "128,32"))}
@@ -102,9 +104,11 @@ def architecture_settings(base_model: str, hp: dict[str, Any]) -> dict[str, Any]
         "finalDropout": float(hp["finalDropout"]), "finalLayers": int(hp["finalLayers"]),
     }
     heads, emb = arch["numHeads"], arch["embeddingSize"]
+    if emb < 1:  # whatever numBlocks is: the token embedding is always built with this size
+        raise InputError(f"embeddingSize ({emb}) must be at least 1")
     if arch["numBlocks"] >= 1:
-        if heads < 1 or emb < 1:
-            raise InputError(f"numHeads ({heads}) and embeddingSize ({emb}) must both be at least 1")
+        if heads < 1:
+            raise InputError(f"numHeads ({heads}) must be at least 1")
         if emb % heads:
             nearest = max(1, round(emb / heads)) * heads
             raise InputError(

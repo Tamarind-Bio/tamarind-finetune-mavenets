@@ -48,7 +48,7 @@ columns are dropped. For scoring, a CSV with a sequence column is enough.
 | `finalLayers` | hyperparameter (int) | 1 | transformer only |
 
 The architecture settings of the model you did not pick are accepted and ignored, as in the built-in. Fixed, as in the
-built-in: weight decay 0.005, gradient clipping at 300, a report every 5 epochs, fan tuner with 8 heads and fan size 16,
+built-in: weight decay 0.005, gradient clipping at 300 (applied after the step, see below), a report every 5 epochs, fan tuner with 8 heads and fan size 16,
 bfloat16 forward pass, `torch.compile`.
 
 ## What it reports
@@ -104,17 +104,21 @@ tool only. As in the built-in, predictions come from the underlying network, not
 - **Architecture settings that cannot build the network are refused before any data is loaded.** `hiddenLayers` must be
   comma-separated positive integers (the built-in printed a warning and trained `128,32` on a value it could not parse, such as
   `256,12a`, so the recorded setting and the trained architecture disagreed; empty items like `128,32,` are still skipped and
-  an empty field is still the default). For the transformer, with at least one block, `embeddingSize` must be a multiple of
-  `numHeads` (both at least 1) and `mhaDropout` / `mlpDropout` must lie in 0 to 1; `finalLayers` must be 0 or more and, when it
-  is 1 or more, `finalDropout` in 0 to 1. Each of these made a network constructor raise (or crash the first step) after the
-  data had loaded; every value the constructors accept is accepted as before. The settings of the model you did not pick are
-  still ignored.
+  an empty field is still the default). For the transformer, `embeddingSize` must be at least 1 (a negative size raised after the
+  data had loaded; zero builds a model whose output cannot depend on the sequence); with at least one block, `embeddingSize`
+  must be a multiple of `numHeads` (at least 1) and `mhaDropout` / `mlpDropout` must lie in 0 to 1; `finalLayers` must be 0 or
+  more and, when it is 1 or more, `finalDropout` in 0 to 1. Each made a network constructor raise (or crash the first step)
+  after the data had loaded, except the two zero sizes (a zero embedding size, a zero-width hidden layer), which built a
+  degenerate model; every other value the constructors accept is accepted as before. The settings of the model you did not
+  pick are still ignored.
 - **Inputs:** two CSV file inputs and three text inputs for the column names (custom tools have no column picker).
 - **Prediction:** a model must be served from the weights directory (no model row); the transformer no longer fails on a
   wrong-length row; MCMC output gains `predicted_fitness`.
 - torch 2.5.1 (cu124), Python 3.10, no `torch-scatter` (only the unused graph network needs it). The image has no weights.
 
-Not changed on purpose (known upstream behaviour): the fan-tuner heads never act, because the custom dataset is given experiment
+Not changed on purpose (known upstream behaviour): gradient clipping at 300 is applied after the optimizer step, so it never limits
+an update (`mavenets/tools.py:155-156`: `optimizer.step()` and then `clip_grad_norm_`; the next `zero_grad()` discards the clipped
+values); the fan-tuner heads never act, because the custom dataset is given experiment
 index 999 while the tuner has 8 heads (indices 0 to 7), so the tuned output equals the raw output, the heads get no gradient and
 the mixed loss is the raw MSE; the validation file picks the model and is also the reported score; the
 validation file is evaluated twice per report; `compile=True` with `reduce-overhead`.
