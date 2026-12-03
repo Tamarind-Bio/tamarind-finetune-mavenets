@@ -1,0 +1,22 @@
+{
+  "displayName": "MAVE/DMS Fitness Landscape Training",
+  "description": "Train a fitness-landscape model (an MLP or a small transformer, from scratch) on your own deep mutational scanning or MAVE data: a training CSV and a validation CSV of id, sequence and fitness. Serves the model to score sequences or to sample from the landscape.",
+  "gpuType": "T4",
+  "memory": "24Gi",
+  "cpu": 4,
+  "inputs": [
+    {"name": "mavenetsModel", "type": "dropdown", "required": true, "options": ["mlp", "transformer"], "default": "mlp",
+     "displayName": "Base Model", "descr": "Architecture to train from scratch: mlp (Multi Layer Perceptron) or transformer"},
+    {"name": "trainFile", "type": "file", "extension": ["csv"], "required": true,
+     "displayName": "Training Data (CSV)",
+     "descr": "CSV with an id, sequence, and fitness column. Select which columns to use below. The validation CSV must use the same column names."},
+    {"name": "validFile", "type": "file", "extension": ["csv"], "required": true,
+     "displayName": "Validation Data (CSV)", "descr": "CSV with the same columns as the training data."},
+    {"name": "idColumn", "type": "text", "required": true,
+     "displayName": "ID Column", "descr": "Name of the column containing a unique id for each row."},
+    {"name": "sequenceColumn", "type": "text", "required": true,
+     "displayName": "Sequence Column", "descr": "Name of the column containing amino-acid sequences (all the same length)."},
+    {"name": "fitnessColumn", "type": "text", "required": true,
+     "displayName": "Fitness Column", "descr": "Name of the column containing the fitness value to train on."}
+  ]
+}
