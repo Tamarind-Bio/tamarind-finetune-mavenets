@@ -21,5 +21,13 @@ RUN pip install --no-cache-dir \
     "numpy<2" pandas==2.3.3 scipy==1.15.3 einops==0.8.2 scikit-learn==1.7.2 tqdm==4.70.1 matplotlib==3.10.9 \
     mdtraj==1.10.3 torch-geometric==2.8.1 pyyaml
 
+# The platform runs the container as uid 1000, which has no passwd entry in this image. torch.compile's inductor backend calls
+# getpass.getuser() to name its cache directory and raised KeyError: 'getpwuid(): uid not found: 1000' on the first training step
+# (staging job ft-sweep-mavenets-1). USER makes getuser() answer from the environment; the cache directories are set to /tmp so
+# inductor and triton do not depend on a home directory.
+ENV USER=tamarind \
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_cache \
+    TRITON_CACHE_DIR=/tmp/triton_cache
+
 WORKDIR /app
 COPY . /app
