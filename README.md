@@ -57,7 +57,7 @@ bfloat16 forward pass, `torch.compile`.
   parameter). The built-in's second evaluation of the validation file (`custom_valid`, the same number as `valid`) is not
   reported.
 - **Objective: `val/loss`, min.** A checkpoint holding the complete model is recorded whenever the raw validation loss is the
-  lowest so far (a tie goes to the later report). The platform registers the lowest.
+  lowest so far (a tie goes to the later report: the platform keeps the first of equal values, so the earlier tied checkpoint is removed and the later one is the one registered). The platform registers the lowest.
 - **No held-out validation: ranked on the validation file.** The built-in has no test split; the validation file you give is
   both the early-stopping signal and the only score, so `val/loss` of the best checkpoint is optimistically selected (the
   lowest of several noisy values). Evaluate on data the run never saw before relying on it.

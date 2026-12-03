@@ -204,6 +204,38 @@ def test_a_tie_goes_to_the_later_report_and_a_diverged_loss_is_never_a_candidate
     tracker({"epoch": 15, "loss_param": 0.2, "train": 1.0, "valid": math.inf}, None)
     assert [c["step"] for c in checkpoints_of(run_dir)] == [0, 5]
     assert tracker.best_step == 5
+    # what the platform registers: its rule (the conformance checker's copy of choose_checkpoint) over the records
+    assert chosen_step(run_dir) == 5
+
+
+def chosen_step(run_dir):
+    """The step of the checkpoint the platform would register: min over the objective, the first of equal values wins."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("check_conformance", ROOT / "dev" / "check_conformance.py")
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    _, record = checker.chosen_checkpoint(checkpoints_of(run_dir), ("val/loss", "min"), run_dir)
+    return record["step"]
+
+
+@pytest.mark.parametrize("losses,steps_kept,registered", [
+    ([0.5, 0.5], [0, 5], 5),                      # a tie: the later report is the one the platform registers
+    ([0.5, 0.5, 0.5], [0, 5, 10], 10),            # a run of ties: the last
+    ([0.5, 0.4, 0.4, 0.6], [0, 5, 10], 10),       # a tie at a new low, then a worse report
+    ([0.5, 0.6, 0.5], [0, 10], 10),               # the tie is with an earlier, not the latest, best
+    ([0.5, 0.4], [0, 5], 5),                      # no tie: unchanged
+    ([0.4, 0.5], [0], 0),                         # no tie, later is worse: unchanged
+    ([float("nan"), 0.5], [5], 5),                # a diverged FIRST report is never a candidate (nothing to compare it with)
+    ([math.inf, 0.5], [5], 5),
+])
+def test_the_platform_registers_the_later_of_equal_validation_losses(run_dir, monkeypatch, losses, steps_kept, registered):
+    tracker = make_tracker(monkeypatch)
+    for i, loss in enumerate(losses):
+        tracker({"epoch": 5 * i, "loss_param": 0.5, "train": 1.0, "valid": loss}, None)
+    assert [c["step"] for c in checkpoints_of(run_dir)] == steps_kept
+    assert chosen_step(run_dir) == registered == tracker.best_step
+    assert tracker.best_path.is_dir() and any(tracker.best_path.iterdir())  # the registered directory holds the model
     assert all("NaN" not in line and "Infinity" not in line for line in (run_dir / "metrics.jsonl").read_text().splitlines())
 
 

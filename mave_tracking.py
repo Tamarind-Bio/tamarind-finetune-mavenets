@@ -4,7 +4,10 @@
 report row (every 5 epochs: `epoch`, `loss_param`, `train`, `valid` and the duplicate `custom_valid`). This tracker is that
 hook: it reports the row, and records a checkpoint holding the COMPLETE model (model.pt + config.json + the architecture
 sidecar) whenever the raw validation loss is the lowest so far, ties going to the later report, which is the rule of the
-built-in's mavenets_best_state.LowestValidationState. The platform registers the checkpoint with the lowest `val/loss`.
+built-in's mavenets_best_state.LowestValidationState. The platform registers the checkpoint with the lowest `val/loss`, and on
+equal values it keeps the FIRST one (`min` over the records, and the SDK's own pruning likewise). So a tie is settled here, once,
+in `outcome`: the later report is recorded and the earlier tied checkpoint's directory is removed, which leaves the later one the
+only candidate with that value.
 
     train -> train/loss    valid -> val/loss    loss_param -> train/loss_param    (custom_valid repeats valid: not reported)
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -29,6 +33,7 @@ class Tracker:
         self.architecture: dict[str, Any] = {}
         self.best: float | None = None
         self.best_step: int | None = None
+        self.best_path: Path | None = None  # the directory of the checkpoint that holds `best`
         self.checkpoints = 0
 
     def set_architecture(self, architecture: Mapping[str, Any]) -> None:
@@ -40,18 +45,29 @@ class Tracker:
         metrics = {"train/loss": rep.get("train"), "val/loss": rep.get("valid"), "train/loss_param": rep.get("loss_param")}
         tm_track.log(metrics, step=step)
         valid = tm_track._as_float(rep.get("valid"))
-        if valid is None or not math.isfinite(valid):
-            return  # a diverged evaluation is never a candidate
-        if self.best is not None and valid > self.best:
+        outcome = self.outcome(valid)
+        if outcome == "worse":
             return
-        self.best, self.best_step = valid, step
-        tm_track.save_checkpoint(
+        previous = self.best_path
+        path = tm_track.save_checkpoint(
             step,
             {"val/loss": valid, "train/loss": rep.get("train")},
             lambda path: self.write_bundle(path, model, step, valid),
             sidecar=self.sidecar(),
         )
+        self.best, self.best_step, self.best_path = valid, step, path
         self.checkpoints += 1
+        if outcome == "tie" and previous is not None:
+            shutil.rmtree(previous, ignore_errors=True)  # only after the later one is safely written
+
+    def outcome(self, valid: float | None) -> str:
+        """The one tie rule. "worse": not recorded (a missing, NaN or infinite loss is never a candidate, and a higher loss
+        is no improvement); "better": the lowest so far; "tie": equal to the lowest so far, which the LATER report wins."""
+        if valid is None or not math.isfinite(valid):
+            return "worse"
+        if self.best is None or valid < self.best:
+            return "better"
+        return "tie" if valid == self.best else "worse"
 
     # ---------------------------------------------------------------- what a checkpoint holds
     def sidecar(self) -> dict[str, Any]:
