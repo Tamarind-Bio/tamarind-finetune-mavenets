@@ -63,6 +63,14 @@ def test_hidden_layers_parse_and_fall_back():
     assert mave_port.parse_hidden_layers("128,abc") == [128, 32]
 
 
+@pytest.mark.parametrize("best_val,expected", [
+    (0.0179, {"final/best_step": 5.0, "final/best_epoch_smoothed": 5.0, "final/best_val_loss_smoothed": 0.0179}),
+    (float("nan"), {"final/best_step": 5.0}),  # fewer than three reports: the library's "best epoch" 0 is not reported
+])
+def test_the_smoothed_summary_is_reported_only_when_the_library_could_compute_it(best_val, expected):
+    assert mave_port.smoothed_summary(5, best_val, 5) == expected
+
+
 # ---------------------------------------------------------------- the reporting hook
 ARCH_TRANSFORMER = {"baseModel": "transformer", "numBlocks": 2, "numHeads": 4, "embeddingSize": 16, "mhaDropout": 0.2,
                     "mlpDropout": 0.1, "finalDropout": 0.2, "finalLayers": 3, "sequenceLength": 12}

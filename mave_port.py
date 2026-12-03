@@ -31,6 +31,31 @@ class InputError(ValueError):
     """A problem with the user's input."""
 
 
+def smoothed_summary(best_epoch: Any, best_val_loss: Any, best_step: Any) -> dict[str, float]:
+    """The step-less summary of a finished run.
+
+    The library's best epoch is the centre of a 3-report rolling median of the validation loss (a report every 5 epochs). With
+    fewer than three reports (epochs 1 to 10) every smoothed value is NaN, the library still returns a "best epoch" (0) and
+    `best_val_loss` is NaN: those two are not reported then, instead of logging a meaningless epoch. The registered model does
+    not depend on them (it comes from the checkpoints).
+    """
+    import math
+
+    out: dict[str, float] = {}
+    if best_step is not None:
+        out["final/best_step"] = float(best_step)
+    try:
+        loss = float(best_val_loss)
+    except (TypeError, ValueError):
+        return out
+    if math.isfinite(loss):
+        out["final/best_epoch_smoothed"] = float(best_epoch)
+        out["final/best_val_loss_smoothed"] = loss
+    else:
+        print("Fewer than three reports (epochs below 11): no smoothed best epoch or loss to report.")
+    return out
+
+
 def parse_hidden_layers(layer_str: str) -> list[int]:
     try:
         return [int(x.strip()) for x in layer_str.split(",") if x.strip()]

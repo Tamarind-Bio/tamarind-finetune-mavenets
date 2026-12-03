@@ -61,7 +61,8 @@ bfloat16 forward pass, `torch.compile`.
 - **No held-out validation: ranked on the validation file.** The built-in has no test split; the validation file you give is
   both the early-stopping signal and the only score, so `val/loss` of the best checkpoint is optimistically selected (the
   lowest of several noisy values). Evaluate on data the run never saw before relying on it.
-- Summary: `final/best_epoch_smoothed` and `final/best_val_loss_smoothed` (the library's own best epoch, the centre of a
+- Summary (only for runs of 11 or more epochs: with fewer than three reports the library has no smoothed value, and nothing is reported
+  for it; the registered model does not depend on it): `final/best_epoch_smoothed` and `final/best_val_loss_smoothed` (the library's own best epoch, the centre of a
   3-report rolling median, and the smoothed loss there; these are not the registered checkpoint) and `final/best_step`.
 - Datasets (`tm.log_dataset`): `train` and `validation`. The two files are yours, so no hyperparameter changes which rows are
   validated and runs can be ranked together.

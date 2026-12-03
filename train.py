@@ -83,8 +83,7 @@ def main():
         if tracker.checkpoints == 0:
             raise RuntimeError("training finished without a finite validation loss: nothing to register")
         # No held-out test set exists (the validation file is the only score); log the library's smoothed best.
-        tm_track.log({"final/best_epoch_smoothed": result["best_epoch"], "final/best_val_loss_smoothed": result["best_val_loss"],
-                      "final/best_step": tracker.best_step})
+        tm_track.log(mave_port.smoothed_summary(result["best_epoch"], result["best_val_loss"], tracker.best_step))
     finally:
         if not os.environ.get("MAVE_WORKDIR"):
             shutil.rmtree(work, ignore_errors=True)
