@@ -71,6 +71,9 @@ def main():
 
         def on_model_built(model, architecture, n_train_rows, n_valid_rows):
             tracker.set_architecture(architecture)
+            # Both architectures train from scratch and no weights are baked (Dockerfile), so the architecture built is
+            # what is recorded.
+            tm.base_model(f"mavenets-{architecture['baseModel']}")
             # Same rows for every run on these two files: the user's own split decides, no hyperparameter does.
             import pandas as pd
 

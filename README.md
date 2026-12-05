@@ -143,7 +143,7 @@ validation file is evaluated twice per report; `compile=True` with `reduce-overh
 ```bash
 # unit tests: no torch
 uv run --python 3.12 --with pytest --with numpy --with pandas \
-  --with https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+  --with https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
   pytest tests/test_unit.py -q
 
 # the real path on CPU (Python 3.10, the Dockerfile's pins with the CPU torch build); skipped without torch
