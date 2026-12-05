@@ -18,7 +18,7 @@ jobs:
       - name: unit tests (no torch, no GPU, no Docker)
         run: |
           uv run --python 3.12 --with pytest --with numpy --with pandas \
-            --with https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+            --with https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
             pytest tests/test_unit.py -q
 
   # The real training and prediction path on a CPU (torch CPU build, no weights needed). Heavier than the checks above, so it
@@ -35,7 +35,7 @@ jobs:
           uv venv --python 3.10 /tmp/venv
           uv pip install --python /tmp/venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
           uv pip install --python /tmp/venv/bin/python pytest \
-            https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+            https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
             "numpy<2" pandas==2.3.3 scipy==1.15.3 einops==0.8.2 scikit-learn==1.7.2 tqdm==4.70.1 matplotlib==3.10.9 \
             mdtraj==1.10.3 torch-geometric==2.8.1 pyyaml
           /tmp/venv/bin/python -m pytest tests/test_smoke_cpu.py -q

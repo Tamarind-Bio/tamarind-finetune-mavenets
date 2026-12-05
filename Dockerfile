@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 # versions the local CPU smoke test ran with. torch-scatter is not installed: only the graph network (mavenets.network.mpn),
 # which this tool never builds, imports it.
 RUN pip install --no-cache-dir \
-    https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+    https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
     "numpy<2" pandas==2.3.3 scipy==1.15.3 einops==0.8.2 scikit-learn==1.7.2 tqdm==4.70.1 matplotlib==3.10.9 \
     mdtraj==1.10.3 torch-geometric==2.8.1 pyyaml
 
