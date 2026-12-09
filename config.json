@@ -9,14 +9,14 @@
      "displayName": "Base Model", "descr": "Architecture to train from scratch: mlp (Multi Layer Perceptron) or transformer"},
     {"name": "trainFile", "type": "file", "extension": ["csv"], "required": true,
      "displayName": "Training Data (CSV)",
-     "descr": "CSV with an id, sequence, and fitness column. Select which columns to use below. The validation CSV must use the same column names."},
+     "descr": "CSV with an id, sequence, and fitness column. Select which columns to use below. The validation CSV must use the same column names.", "example": "mavenets-finetune-train-example.csv"},
     {"name": "validFile", "type": "file", "extension": ["csv"], "required": true,
-     "displayName": "Validation Data (CSV)", "descr": "CSV with the same columns as the training data."},
-    {"name": "idColumn", "type": "text", "required": true,
-     "displayName": "ID Column", "descr": "Name of the column containing a unique id for each row."},
-    {"name": "sequenceColumn", "type": "text", "required": true,
-     "displayName": "Sequence Column", "descr": "Name of the column containing amino-acid sequences (all the same length)."},
-    {"name": "fitnessColumn", "type": "text", "required": true,
-     "displayName": "Fitness Column", "descr": "Name of the column containing the fitness value to train on."}
+     "displayName": "Validation Data (CSV)", "descr": "CSV with the same columns as the training data.", "example": "mavenets-finetune-valid-example.csv"},
+    {"name": "idColumn", "type": "column", "required": true,
+     "displayName": "ID Column", "descr": "Name of the column containing a unique id for each row.", "csvField": "trainFile", "example": "mutant"},
+    {"name": "sequenceColumn", "type": "column", "required": true,
+     "displayName": "Sequence Column", "descr": "Name of the column containing amino-acid sequences (all the same length).", "csvField": "trainFile", "example": "sequence"},
+    {"name": "fitnessColumn", "type": "column", "required": true,
+     "displayName": "Fitness Column", "descr": "Name of the column containing the fitness value to train on.", "csvField": "trainFile", "example": "score"}
   ]
 }
